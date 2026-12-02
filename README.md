@@ -11,6 +11,7 @@ This repository wraps [rhdh-local](https://github.com/redhat-developer/rhdh-loca
 - [Customer Quick Start](#customer-quick-start)
 - [Developer Quick Start](#developer-quick-start)
 - [Portal plugin and SDK development](docs/portal-plugin-sdk-development.md) — development checkout on RHDH next-2.1, optional `PORTAL_PROFILE` presets, and additional workspace plugins through `PORTAL_EXTRA_PLUGINS` (development/testing only)
+- [AAP Portal SDK deployment runbook](docs/aap-portal-sdk-deploy.md) — first boot with AAP authentication; Edge Manager is a later iteration
 - [Deployment Modes](docs/deployment-modes.md) — portal-only vs full stack (external APME)
 - [Customer Guide](docs/customer-guide.md) — multi-org config, plugin updates, EC2 setup
 - [Troubleshooting](docs/troubleshooting.md) — OAuth, containers, plugins, networking

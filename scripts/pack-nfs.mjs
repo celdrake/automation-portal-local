@@ -7,6 +7,7 @@ import {
   resolveProfile,
   profilePaths,
   deploymentPlugins,
+  pluginSourceDir,
 } from "./nfs-composition.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,11 +26,7 @@ for (const entry of dev.plugins) {
   if (!selected)
     throw new Error(`Plugin is not in the selected composition: ${name}`);
   const source = path.join(
-    repo,
-    "workspaces",
-    selected[0],
-    "plugins",
-    name,
+    pluginSourceDir(selected[0], name),
     "dist-dynamic"
   );
   if (!fs.existsSync(path.join(source, "package.json")))

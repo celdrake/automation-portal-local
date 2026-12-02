@@ -8,6 +8,7 @@ import {
   profilePaths,
   platformEntries,
   usesAapMock,
+  pluginSourceDir,
 } from "./nfs-composition.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -26,7 +27,9 @@ const paths = profilePaths(profile, packedMode);
 const withApme = plugins.some(
   ([workspace, name]) => workspace === "apme" && name === "backstage-apme"
 );
+const withEdgeManager = plugins.some(([, name]) => name === "edge-manager");
 const apmeNetwork = withApme ? process.env.APME_NETWORK : undefined;
+let edgeManagerApiHost;
 const dump = (value) => yaml.dump(value, { lineWidth: -1, noRefs: true });
 const save = (relative, value) =>
   fs.writeFileSync(path.join(root, relative), dump(value));
@@ -63,9 +66,36 @@ if (mockAap) {
     provider.tokenHost ??= "${AAP_HOST_URL}";
   }
 }
+if (withEdgeManager) {
+  const apiBaseUrl = process.env.EDGE_MANAGER_API_BASE_URL;
+  if (!apiBaseUrl?.startsWith("https://")) {
+    throw new Error(
+      "EDGE_MANAGER_API_BASE_URL must be an HTTPS URL when Edge Manager is selected"
+    );
+  }
+  edgeManagerApiHost = new URL(apiBaseUrl).hostname;
+  config.edgeManager = {
+    ...config.edgeManager,
+    enabled: true,
+    brandName: process.env.EDGE_MANAGER_BRAND_NAME || "Edge Manager",
+    api: {
+      ...config.edgeManager?.api,
+      baseUrl: apiBaseUrl,
+      skipTlsVerify: /^(1|true|yes|on)$/i.test(
+        process.env.EDGE_MANAGER_SKIP_TLS_VERIFY ?? "false"
+      ),
+    },
+    ui: {
+      ...config.edgeManager?.ui,
+      ...(process.env.EDGE_MANAGER_UI_BASE_URL
+        ? { baseUrl: process.env.EDGE_MANAGER_UI_BASE_URL }
+        : {}),
+    },
+  };
+}
 config.app.extensions = [
-  { "sign-in-page:app": false },
   { "sign-in-page:app/rhaap": true },
+  { "sign-in-page:app": false },
   { "nav-content:app/sidebar": false },
   { "nav-content:app/portal": true },
   { "sub-page:automation-content/images": true },
@@ -139,10 +169,13 @@ if (!withApme) {
   );
 }
 save(paths.config, config);
-const mounts = plugins.map(
-  ([workspace, name]) =>
-    `\${PLUGIN_REPO}/workspaces/${workspace}/plugins/${name}/dist-dynamic:/opt/app-root/src/local-plugins/portal-nfs/${name}:ro,z`
-);
+const mounts = plugins.map(([workspace, name]) => {
+  const source =
+    workspace === "edge-manager"
+      ? `\${EDGE_MANAGER_REPO}/plugins/${name}`
+      : `\${PLUGIN_REPO}/workspaces/${workspace}/plugins/${name}`;
+  return `${source}/dist-dynamic:/opt/app-root/src/local-plugins/portal-nfs/${name}:ro,z`;
+});
 // Distinct installation roots prevent omitted plugins surviving a profile change.
 const installed = `./${paths.installed}`;
 const services = {
@@ -178,6 +211,9 @@ const services = {
       ...(mockAap ? { "aap-mock": { condition: "service_healthy" } } : {}),
     },
     networks: ["default", ...(apmeNetwork ? ["apme"] : [])],
+    ...(edgeManagerApiHost
+      ? { extra_hosts: [`${edgeManagerApiHost}:host-gateway`] }
+      : {}),
     environment: { NODE_TLS_REJECT_UNAUTHORIZED: "1" },
     volumes: [
       `${installed}:/opt/app-root/src/dynamic-plugins-root:z`,
@@ -201,6 +237,15 @@ entries[0].sharedPackages = [
   "@ansible/portal-extension-api",
   "@ansible/portal-extension-host",
 ];
+const edgeManagerFrontend = entries.find((entry) =>
+  entry.package.endsWith("/edge-manager")
+);
+if (edgeManagerFrontend) {
+  edgeManagerFrontend.sharedPackages = [
+    "@ansible/portal-extension-api",
+    "@ansible/aap-app-auth",
+  ];
+}
 // Stock RHDH RBAC provides its own native frontend feature. Keep the existing
 // permission policy/admin identities; installing the UI does not add grants.
 const dev = {
@@ -213,14 +258,7 @@ const packed = entries.map((entry) => {
   const [workspace] = plugins.find(([, plugin]) => plugin === name);
   const pkg = JSON.parse(
     fs.readFileSync(
-      path.join(
-        repo,
-        "workspaces",
-        workspace,
-        "plugins",
-        name,
-        "dist-dynamic/package.json"
-      )
+      path.join(pluginSourceDir(workspace, name), "dist-dynamic/package.json")
     )
   );
   return {

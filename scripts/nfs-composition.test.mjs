@@ -527,7 +527,12 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (process.env.COMPOSE_PROFILES !== process.env.TEST_EXPECTED_PROFILES) process.exit(2);
 fs.appendFileSync(process.env.TEST_CALLS, JSON.stringify(args) + '\\n');
-if (args[0] === 'inspect') console.log(process.env.TEST_OWNER);
+if (args[0] === 'inspect') {
+  const value = args.includes('{{.State.Status}}')
+    ? process.env.TEST_LIGHTSPEED_STATUS || 'exited'
+    : process.env.TEST_OWNER;
+  console.log(value);
+}
 if (args[0] === 'wait') console.log(process.env.TEST_INSTALLER_EXIT || '0');
 `,
       { mode: 0o755 }
@@ -537,6 +542,7 @@ if (args[0] === 'wait') console.log(process.env.TEST_INSTALLER_EXIT || '0');
       TEST_CALLS: calls,
       TEST_EXPORT_CALLS: path.join(temporary, "export-calls.jsonl"),
       TEST_OWNER: path.join(temporary, "rhdh-local"),
+      TEST_LIGHTSPEED_STATUS: "exited",
       SKIP_EXPORT: "0",
       PORTAL_ENV_LOADED: "1",
       NFS_PREPARE_ONLY: "0",
@@ -580,9 +586,17 @@ if (args[0] === 'wait') console.log(process.env.TEST_INSTALLER_EXIT || '0');
     assert.deepEqual(
       readCalls().filter((args) => args[0] === "rm"),
       [
+        ["rm", "--force", "lightspeed-core"],
         ["rm", "--force", "rhdh"],
         ["rm", "--force", "rhdh-plugins-installer"],
       ]
+    );
+    const composeCalls = readCalls().filter((args) => args[0] === "compose");
+    assert.equal(composeCalls.length, 3);
+    assert.ok(
+      composeCalls.every((args) =>
+        args.includes("compose.lightspeed-disabled.override.example.yaml")
+      )
     );
     assert.ok(
       readCalls().some(
@@ -609,6 +623,16 @@ if (args[0] === 'wait') console.log(process.env.TEST_INSTALLER_EXIT || '0');
           args.includes("--no-deps")
       )
     );
+    fs.writeFileSync(calls, "");
+    env.TEST_LIGHTSPEED_STATUS = "running";
+    const lightspeedRunning = start();
+    assert.notEqual(lightspeedRunning.status, 0);
+    assert.match(lightspeedRunning.stderr, /lightspeed-core is running/);
+    assert.equal(
+      readCalls().some((args) => args[0] === "rm"),
+      false
+    );
+    env.TEST_LIGHTSPEED_STATUS = "exited";
     fs.writeFileSync(calls, "");
     env.TEST_OWNER = "/another-checkout/rhdh-local";
     const refused = start();

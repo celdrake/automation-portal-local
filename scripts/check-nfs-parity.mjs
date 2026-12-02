@@ -8,6 +8,7 @@ import {
   deploymentPlugins,
   profilePaths,
   platformEntries,
+  pluginSourceDir,
 } from "./nfs-composition.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repo = process.env.PLUGIN_REPO;
@@ -51,14 +52,7 @@ assert.deepEqual(dev.plugins[0].sharedPackages, [
 for (const [index, [workspace, name]] of selected.entries()) {
   const pkg = JSON.parse(
     fs.readFileSync(
-      path.join(
-        repo,
-        "workspaces",
-        workspace,
-        "plugins",
-        name,
-        "dist-dynamic/package.json"
-      ),
+      path.join(pluginSourceDir(workspace, name), "dist-dynamic/package.json"),
       "utf8"
     )
   );

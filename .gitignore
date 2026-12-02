@@ -1,5 +1,6 @@
 # Environment variables (secrets)
 .env
+.env-from-main
 .env.*
 !.env.example
 .env.platform

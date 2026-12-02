@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 
 /** Native deployment selection. Libraries are built through their consumers. */
@@ -122,12 +123,50 @@ export function selectPlugins(
   return selected;
 }
 
+export function pluginSourceDir(workspace, name, env = process.env) {
+  if (workspace === "edge-manager") {
+    if (!env.EDGE_MANAGER_REPO)
+      throw new Error("EDGE_MANAGER_REPO is required for Edge Manager plugins");
+    return path.join(env.EDGE_MANAGER_REPO, "plugins", name);
+  }
+  if (!env.PLUGIN_REPO) throw new Error("PLUGIN_REPO is required");
+  return path.join(env.PLUGIN_REPO, "workspaces", workspace, "plugins", name);
+}
+
 export function deploymentPlugins(env = process.env) {
-  return selectPlugins(
+  const selected = selectPlugins(
     resolveProfile(env),
     additionalPluginNames(env),
     env.PLUGIN_REPO
   );
+  if (env.EDGE_MANAGER_REPO) {
+    for (const name of ["edge-manager", "edge-manager-backend"]) {
+      if (selected.some(([, selectedName]) => selectedName === name)) {
+        throw new Error(`Duplicate selected plugin directory: ${name}`);
+      }
+      const sourceDir = pluginSourceDir("edge-manager", name, env);
+      const manifestPath = path.join(sourceDir, "package.json");
+      if (!fs.existsSync(manifestPath))
+        throw new Error(`Missing Edge Manager package: ${manifestPath}`);
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      const expectedRole =
+        name === "edge-manager" ? "frontend-plugin" : "backend-plugin";
+      if (manifest.backstage?.role !== expectedRole) {
+        throw new Error(`${name} must have Backstage role ${expectedRole}`);
+      }
+      if (
+        name === "edge-manager" &&
+        !manifest.exports?.["./alpha"]
+      ) {
+        throw new Error(`${name} must expose a native ./alpha frontend entry`);
+      }
+      if (!manifest.scripts?.["export-dynamic"]?.includes("plugin export")) {
+        throw new Error(`${name} must declare an RHDH CLI export-dynamic script`);
+      }
+      selected.push(["edge-manager", name]);
+    }
+  }
+  return selected;
 }
 
 export const platformEntries = [
@@ -139,7 +178,10 @@ export const platformEntries = [
 ];
 
 export function profilePaths(profile, packed = false, env = process.env) {
-  const extras = additionalPluginNames(env);
+  const extras = [
+    ...additionalPluginNames(env),
+    ...(env.EDGE_MANAGER_REPO ? ["edge-manager", "edge-manager-backend"] : []),
+  ].sort();
   const selection = extras.length
     ? `-${createHash("sha256")
         .update(JSON.stringify(extras))

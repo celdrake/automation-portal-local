@@ -1,0 +1,49 @@
+Automation Portal Local — AAP sign-in workaround
+
+1. Open your existing automation-portal-local checkout.
+
+Keep your current branch, .env, plugin checkout and working settings.
+
+2. Open scripts/prepare-nfs.mjs and find config.app.extensions.
+
+Make these two entries appear in this order:
+
+  { "sign-in-page:app/rhaap": true },
+  { "sign-in-page:app": false },
+
+The enabled AAP entry must come BEFORE the disabled default entry. Move the existing entries; do not duplicate them. Leave all other entries unchanged.
+
+In the tested build, this order mattered when RHDH selected the sign-in extension. This does not disable authentication.
+
+From the repository root, check the edit:
+
+  node --check scripts/prepare-nfs.mjs
+  git diff -- scripts/prepare-nfs.mjs
+
+The first command should finish without an error. The diff should show the sign-in entries being reordered.
+
+3. Regenerate configuration and restart RHDH.
+
+Rerun the SAME make nfs-dev startup command you normally use, with your existing PLUGIN_REPO, PORTAL_PROFILE and other options.
+
+Do not use NFS_PREPARE_ONLY=1 for this startup step: that only prepares configuration and does not restart RHDH.
+
+Check the generated app configuration for your profile. It should contain these entries in the same order:
+
+  - sign-in-page:app/rhaap: true
+  - sign-in-page:app: false
+
+For the scaffolder profile, the generated file is:
+  overlay/app-config.portal.nfs.scaffolder.yaml
+
+4. Test sign-in from the application root.
+
+Open http://localhost:7007/ and complete AAP sign-in there. Then check Settings: Backstage identity should be populated, and the original 401 responses should stop.
+
+Connecting AAP under Settings → Auth providers alone does not establish the application's Backstage identity. This workaround does not add a /sign-in route.
+
+If the entries are already in this order, or the issue persists, this may be a different cause. Please share your Git revision, RHDH image/tag and sanitized authentication errors so we can compare. No credentials or .env contents needed.
+
+No Podman reset, data deletion or networking change is needed for these sign-in steps. The separate Mac host-gateway workaround is only relevant if containers fail to start; your Portal already starts.
+
+Tested reference: feat/portal-sdk-deploy (PR #22), commit c5d53681fbeb575ea88e86f8c9ec62a44346e378; RHDH next-2.1 image, running host reported 2.1.1. 

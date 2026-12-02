@@ -21,7 +21,12 @@ for item in $selected_plugins; do
   if [ -n "${EXPORT_PLUGINS:-}" ]; then
     case " $EXPORT_PLUGINS " in *" $name "*) ;; *) continue ;; esac
   fi
-  source_dir="$PLUGIN_REPO/workspaces/${item%/*}/plugins/$name"
+  workspace="${item%/*}"
+  if [ "$workspace" = "edge-manager" ]; then
+    source_dir="$EDGE_MANAGER_REPO/plugins/$name"
+  else
+    source_dir="$PLUGIN_REPO/workspaces/$workspace/plugins/$name"
+  fi
   echo "Exporting $name (log: /tmp/anstrat-rhdh-export-$name.log)"
   (
     cd "$source_dir"
@@ -47,31 +52,55 @@ if [ "${NFS_PACKAGE_MODE:-workspace}" = packed ]; then
 fi
 make _env-files _overlays AAP_MOCK="$AAP_MOCK"
 cd rhdh-local
-# Runtime containers retain bind mounts and --requires dependencies. Recreate
-# only this checkout's app/installer; never remove database/mock containers or volumes.
-for container in rhdh rhdh-plugins-installer; do
+# Podman refuses to remove RHDH while Lightspeed Core still shares its network.
+# NFS does not use Lightspeed, so only remove this checkout's stopped container.
+for container in lightspeed-core rhdh rhdh-plugins-installer; do
   if podman container exists "$container"; then
     container_directory="$(podman inspect "$container" --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}')"
     test "$container_directory" = "$TASK_ROOT/rhdh-local" || {
       echo "Refusing to replace $container owned by $container_directory" >&2
       exit 1
     }
+    if [ "$container" = lightspeed-core ]; then
+      container_status="$(podman inspect "$container" --format '{{.State.Status}}')"
+      test "$container_status" = exited || {
+        echo "Refusing to replace rhdh while lightspeed-core is $container_status; stop Lightspeed Core first." >&2
+        exit 1
+      }
+    fi
   fi
 done
-for container in rhdh rhdh-plugins-installer; do
+# Recreate only this checkout's app/installer and a stopped Lightspeed dependent;
+# never remove the database/mock containers or any volumes.
+for container in lightspeed-core rhdh rhdh-plugins-installer; do
   if podman container exists "$container"; then
     podman rm --force "$container"
   fi
 done
-podman compose -f compose.yaml -f compose.portal.yaml -f "../$compose_overlay" up -d --no-recreate db
+podman compose \
+  -f compose.yaml \
+  -f compose.portal.yaml \
+  -f compose.lightspeed-disabled.override.example.yaml \
+  -f "../$compose_overlay" \
+  up -d --no-recreate db
 # The mock is stateless and must pick up changed OAuth settings. Do not let
 # Compose's dependency traversal recreate the persistent database container.
 set -- install-dynamic-plugins
 if [ "$AAP_MOCK" = 1 ]; then set -- aap-mock "$@"; fi
-podman compose -f compose.yaml -f compose.portal.yaml -f "../$compose_overlay" up -d --no-deps "$@"
+podman compose \
+  -f compose.yaml \
+  -f compose.portal.yaml \
+  -f compose.lightspeed-disabled.override.example.yaml \
+  -f "../$compose_overlay" \
+  up -d --no-deps "$@"
 installer_status="$(podman wait rhdh-plugins-installer)"
 test "$installer_status" = 0 || { echo "Plugin installer failed with exit $installer_status"; exit 1; }
 node "$TASK_ROOT/scripts/refresh-nfs-cache.mjs"
 # Prerequisites were started above and the installer already exited successfully.
 # Dependency traversal here would run it again and overwrite refreshed metadata.
-podman compose -f compose.yaml -f compose.portal.yaml -f "../$compose_overlay" up -d --no-deps --no-recreate rhdh
+podman compose \
+  -f compose.yaml \
+  -f compose.portal.yaml \
+  -f compose.lightspeed-disabled.override.example.yaml \
+  -f "../$compose_overlay" \
+  up -d --no-deps --no-recreate rhdh

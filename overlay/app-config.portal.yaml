@@ -1,3 +1,5 @@
+signInPage: rhaap
+
 ansible:
   apme:
     # Host APME Gateway from `make apme` (tox -e up). Default when PORTAL_ONLY!=1:
@@ -62,7 +64,6 @@ auth:
         signIn:
           resolvers:
           - resolver: allowNewAAPUserSignIn
-  signInPage: rhaap
 backend:
   database:
     client: pg

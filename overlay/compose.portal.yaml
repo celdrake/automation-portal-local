@@ -74,6 +74,7 @@ services:
       AAP_PUBLIC_URL: ${AAP_PUBLIC_URL:-http://localhost:8099}
     extra_hosts:
       - "host.containers.internal:host-gateway"
+      - "${AAP_HOST_ALIAS:-aap-route.invalid}:host-gateway"
     depends_on:
       db:
         condition: service_healthy
