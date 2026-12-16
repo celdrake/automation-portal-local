@@ -22,8 +22,8 @@ for item in $selected_plugins; do
     case " $EXPORT_PLUGINS " in *" $name "*) ;; *) continue ;; esac
   fi
   workspace="${item%/*}"
-  if [ "$workspace" = "edge-manager" ]; then
-    source_dir="$EDGE_MANAGER_REPO/plugins/$name"
+  if [ "$workspace" = "flightctl-aap-portal-plugin" ]; then
+    source_dir="$FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO/plugins/$name"
   else
     source_dir="$PLUGIN_REPO/workspaces/$workspace/plugins/$name"
   fi

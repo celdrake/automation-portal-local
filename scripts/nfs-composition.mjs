@@ -124,10 +124,10 @@ export function selectPlugins(
 }
 
 export function pluginSourceDir(workspace, name, env = process.env) {
-  if (workspace === "edge-manager") {
-    if (!env.EDGE_MANAGER_REPO)
-      throw new Error("EDGE_MANAGER_REPO is required for Edge Manager plugins");
-    return path.join(env.EDGE_MANAGER_REPO, "plugins", name);
+  if (workspace === "flightctl-aap-portal-plugin") {
+    if (!env.FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO)
+      throw new Error("FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO is required");
+    return path.join(env.FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO, "plugins", name);
   }
   if (!env.PLUGIN_REPO) throw new Error("PLUGIN_REPO is required");
   return path.join(env.PLUGIN_REPO, "workspaces", workspace, "plugins", name);
@@ -139,23 +139,25 @@ export function deploymentPlugins(env = process.env) {
     additionalPluginNames(env),
     env.PLUGIN_REPO
   );
-  if (env.EDGE_MANAGER_REPO) {
-    for (const name of ["edge-manager", "edge-manager-backend"]) {
+  if (env.FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO) {
+    for (const [name, expectedRole] of [
+      ["flightctl-aap-portal-plugin", "frontend-plugin"],
+      ["flightctl-aap-portal-plugin-backend", "backend-plugin"],
+    ]) {
       if (selected.some(([, selectedName]) => selectedName === name)) {
         throw new Error(`Duplicate selected plugin directory: ${name}`);
       }
-      const sourceDir = pluginSourceDir("edge-manager", name, env);
+      const workspace = "flightctl-aap-portal-plugin";
+      const sourceDir = pluginSourceDir(workspace, name, env);
       const manifestPath = path.join(sourceDir, "package.json");
       if (!fs.existsSync(manifestPath))
-        throw new Error(`Missing Edge Manager package: ${manifestPath}`);
+        throw new Error(`Missing Flightctl Portal plugin package: ${manifestPath}`);
       const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-      const expectedRole =
-        name === "edge-manager" ? "frontend-plugin" : "backend-plugin";
       if (manifest.backstage?.role !== expectedRole) {
         throw new Error(`${name} must have Backstage role ${expectedRole}`);
       }
       if (
-        name === "edge-manager" &&
+        expectedRole === "frontend-plugin" &&
         !manifest.exports?.["./alpha"]
       ) {
         throw new Error(`${name} must expose a native ./alpha frontend entry`);
@@ -163,7 +165,7 @@ export function deploymentPlugins(env = process.env) {
       if (!manifest.scripts?.["export-dynamic"]?.includes("plugin export")) {
         throw new Error(`${name} must declare an RHDH CLI export-dynamic script`);
       }
-      selected.push(["edge-manager", name]);
+      selected.push([workspace, name]);
     }
   }
   return selected;
@@ -180,7 +182,9 @@ export const platformEntries = [
 export function profilePaths(profile, packed = false, env = process.env) {
   const extras = [
     ...additionalPluginNames(env),
-    ...(env.EDGE_MANAGER_REPO ? ["edge-manager", "edge-manager-backend"] : []),
+    ...(env.FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO
+      ? ["flightctl-aap-portal-plugin", "flightctl-aap-portal-plugin-backend"]
+      : []),
   ].sort();
   const selection = extras.length
     ? `-${createHash("sha256")

@@ -27,9 +27,11 @@ const paths = profilePaths(profile, packedMode);
 const withApme = plugins.some(
   ([workspace, name]) => workspace === "apme" && name === "backstage-apme"
 );
-const withEdgeManager = plugins.some(([, name]) => name === "edge-manager");
+const withFlightctlPlugin = plugins.some(
+  ([workspace]) => workspace === "flightctl-aap-portal-plugin"
+);
 const apmeNetwork = withApme ? process.env.APME_NETWORK : undefined;
-let edgeManagerApiHost;
+let flightctlApiHost;
 const dump = (value) => yaml.dump(value, { lineWidth: -1, noRefs: true });
 const save = (relative, value) =>
   fs.writeFileSync(path.join(root, relative), dump(value));
@@ -66,29 +68,29 @@ if (mockAap) {
     provider.tokenHost ??= "${AAP_HOST_URL}";
   }
 }
-if (withEdgeManager) {
-  const apiBaseUrl = process.env.EDGE_MANAGER_API_BASE_URL;
+if (withFlightctlPlugin) {
+  const apiBaseUrl = process.env.FLIGHTCTL_AAP_PORTAL_PLUGIN_API_BASE_URL;
   if (!apiBaseUrl?.startsWith("https://")) {
     throw new Error(
-      "EDGE_MANAGER_API_BASE_URL must be an HTTPS URL when Edge Manager is selected"
+      "FLIGHTCTL_AAP_PORTAL_PLUGIN_API_BASE_URL must be an HTTPS URL when the Flightctl Portal plugin is selected"
     );
   }
-  edgeManagerApiHost = new URL(apiBaseUrl).hostname;
-  config.edgeManager = {
-    ...config.edgeManager,
+  flightctlApiHost = new URL(apiBaseUrl).hostname;
+  config.flightctlAapPortalPlugin = {
+    ...config.flightctlAapPortalPlugin,
     enabled: true,
-    brandName: process.env.EDGE_MANAGER_BRAND_NAME || "Edge Manager",
+    brandName: "Flight Control",
     api: {
-      ...config.edgeManager?.api,
+      ...config.flightctlAapPortalPlugin?.api,
       baseUrl: apiBaseUrl,
       skipTlsVerify: /^(1|true|yes|on)$/i.test(
-        process.env.EDGE_MANAGER_SKIP_TLS_VERIFY ?? "false"
+        process.env.FLIGHTCTL_AAP_PORTAL_PLUGIN_SKIP_TLS_VERIFY ?? "false"
       ),
     },
     ui: {
-      ...config.edgeManager?.ui,
-      ...(process.env.EDGE_MANAGER_UI_BASE_URL
-        ? { baseUrl: process.env.EDGE_MANAGER_UI_BASE_URL }
+      ...config.flightctlAapPortalPlugin?.ui,
+      ...(process.env.FLIGHTCTL_AAP_PORTAL_PLUGIN_UI_BASE_URL
+        ? { baseUrl: process.env.FLIGHTCTL_AAP_PORTAL_PLUGIN_UI_BASE_URL }
         : {}),
     },
   };
@@ -138,6 +140,15 @@ config.portal.navigation = {
       page: "page:automation-content/repositories",
       title: "Git repositories",
     },
+    ...(withFlightctlPlugin
+      ? [
+          {
+            id: "edge-fleets",
+            page: "page:flightctl-aap-portal-plugin/fleets",
+            title: "Edge fleets",
+          },
+        ]
+      : []),
     {
       id: "administration",
       title: "Administration",
@@ -171,8 +182,8 @@ if (!withApme) {
 save(paths.config, config);
 const mounts = plugins.map(([workspace, name]) => {
   const source =
-    workspace === "edge-manager"
-      ? `\${EDGE_MANAGER_REPO}/plugins/${name}`
+    workspace === "flightctl-aap-portal-plugin"
+      ? `\${FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO}/plugins/${name}`
       : `\${PLUGIN_REPO}/workspaces/${workspace}/plugins/${name}`;
   return `${source}/dist-dynamic:/opt/app-root/src/local-plugins/portal-nfs/${name}:ro,z`;
 });
@@ -211,8 +222,8 @@ const services = {
       ...(mockAap ? { "aap-mock": { condition: "service_healthy" } } : {}),
     },
     networks: ["default", ...(apmeNetwork ? ["apme"] : [])],
-    ...(edgeManagerApiHost
-      ? { extra_hosts: [`${edgeManagerApiHost}:host-gateway`] }
+    ...(flightctlApiHost
+      ? { extra_hosts: [`${flightctlApiHost}:host-gateway`] }
       : {}),
     environment: { NODE_TLS_REJECT_UNAUTHORIZED: "1" },
     volumes: [
@@ -237,11 +248,11 @@ entries[0].sharedPackages = [
   "@ansible/portal-extension-api",
   "@ansible/portal-extension-host",
 ];
-const edgeManagerFrontend = entries.find((entry) =>
-  entry.package.endsWith("/edge-manager")
+const flightctlFrontend = entries.find((entry) =>
+  entry.package.endsWith("/flightctl-aap-portal-plugin")
 );
-if (edgeManagerFrontend) {
-  edgeManagerFrontend.sharedPackages = [
+if (flightctlFrontend) {
+  flightctlFrontend.sharedPackages = [
     "@ansible/portal-extension-api",
     "@ansible/aap-app-auth",
   ];

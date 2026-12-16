@@ -2,8 +2,8 @@
 
 This runbook brings up the Portal host and its new AAP authentication packages
 on the `feat/portal-sdk-deploy` branch. The first iteration proves the Portal
-login against a real AAP controller. Adding the sibling `edge-manager` plugin
-is a later iteration.
+login against a real AAP controller. The renamed `flightctl-aap-portal-plugin`
+checkout provides the Flightctl fleet pages and API integration.
 
 ## First iteration: authenticated Portal
 
@@ -261,61 +261,25 @@ The user ran the normal `make nfs-dev` startup and tested sign-in from
 <http://localhost:7007/>. It worked: Settings now shows a Backstage identity,
 and the original Portal API 401s stopped.
 
-## Second iteration: Edge Manager read path
+## Second iteration: Flightctl AAP Portal plugin
 
-The AAP team sign-in fix now establishes a host Backstage identity. The
-temporary Edge Manager fetch-hook change described below remains in the
-sibling plugin checkout and uses the AAP provider's `backstageIdentity.token`
-and access token for reads. The Edge Manager backend still validates the
-Backstage bearer token, resolves the user and Portal organization, and applies
-its normal authorization checks.
+### Retest the renamed Flightctl plugin
 
-### Temporary Backstage identity workaround
-
-Before the extension-order fix, the host `identityApi` did not attach a bearer
-token to its normal API requests, even though the AAP provider's refresh
-response contained a `backstageIdentity.token`. The temporary workaround is
-limited to Edge Manager's Flightctl fetch hook and remains in the sibling
-checkout:
-
-- In the sibling `edge-manager` checkout,
-  `plugins/edge-manager/src/hooks/useFlightCtlApiFetch.ts` now gets the
-  Backstage bearer token from `rhAapAuthApi.getBackstageIdentity()` instead of
-  `identityApi.getCredentials()`.
-- The same hook continues to get the AAP access token from
-  `rhAapAuthApi.getAccessToken()` and sends it as `X-RHAAP-Access-Token`.
-  It sends the provider-issued Backstage token as `Authorization: Bearer …`.
-- `scripts/prepare-nfs.mjs` declares `@ansible/aap-app-auth` as a shared package
-  for the Edge Manager frontend dynamic plugin, alongside
-  `@ansible/portal-extension-api`, so it uses the host's AAP auth API instance.
-- The Edge Manager backend still requires a user Backstage credential,
-  resolves the trusted Portal organization, and performs its permission
-  checks. The AAP access token is used for the Flightctl API request.
-
-This is a local, temporary source change in the sibling plugin checkout. The
-extension-order fix separately resolved the Portal's global sign-in flow.
-`plugins/edge-manager/src/hooks/useFleetUpdate.ts` still uses the host
-`identityApi` and Portal operations client; fleet updates have not yet been
-verified.
-
-Add these local values to `.env` (the API URL must be reachable from the
-Portal container; the UI URL is opened by the browser):
+Set the plugin checkout and Flightctl endpoints in `.env`:
 
 ```dotenv
-EDGE_MANAGER_REPO=/path/to/edge-manager
-EDGE_MANAGER_API_BASE_URL=https://api.192.168.1.131.nip.io:3443
-EDGE_MANAGER_UI_BASE_URL=http://localhost:9000
-EDGE_MANAGER_SKIP_TLS_VERIFY=1
+FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO=/path/to/flightctl-aap-portal-plugin
+FLIGHTCTL_AAP_PORTAL_PLUGIN_API_BASE_URL=https://api.192.168.1.131.nip.io:3443
+FLIGHTCTL_AAP_PORTAL_PLUGIN_UI_BASE_URL=http://localhost:9000
+FLIGHTCTL_AAP_PORTAL_PLUGIN_SKIP_TLS_VERIFY=1
 ```
 
-`EDGE_MANAGER_REPO` makes `make nfs-dev` include both Edge Manager packages.
-The generated native overlays share the AAP auth API with the frontend plugin
-and configure the backend Flightctl endpoint. This matches the working CLI
-login command's `api.` hostname and `--insecure-skip-tls-verify` option. The
-TLS bypass is local-test-only; remove it when the endpoint has a trusted
-certificate.
+The checkout variable makes `make nfs-dev` export and mount both packages.
+The native overlay shares the host AAP auth API with the frontend and configures
+the backend Flightctl endpoint. The TLS bypass is for this local certificate;
+remove it when the endpoint has a trusted certificate.
 
-If Edge Manager reports `connect ECONNREFUSED <IP>:3443`, the Portal reached
+If the plugin reports `connect ECONNREFUSED <IP>:3443`, the Portal reached
 the configured IP but no service accepted TCP connections on that port. This
 is a network/listener issue, not an AAP authentication or TLS verification
 failure. Compare reachability from the host and Portal container:
@@ -334,35 +298,21 @@ probe; it does not change the Portal's TLS settings.
 
 For this setup, the host listener is on `0.0.0.0:3443`, and the RHDH
 container can reach the same port through `host.containers.internal`. The NFS
-overlay maps the API hostname from `EDGE_MANAGER_API_BASE_URL` to Podman's host
-gateway, preserving the `api.192.168.1.131.nip.io` hostname for HTTPS. Since
-the Edge Manager packages have already been exported, apply this compose
-change with:
-
-```bash
-SKIP_EXPORT=1 make nfs-dev
-```
-
-For a fresh plugin source change, export and start the NFS composition with:
+overlay maps the API hostname from
+`FLIGHTCTL_AAP_PORTAL_PLUGIN_API_BASE_URL` to Podman's host gateway, preserving
+the `api.192.168.1.131.nip.io` hostname for HTTPS. Since
+the renamed plugin source must be exported before startup, run:
 
 ```bash
 make nfs-dev
 ```
 
-Then open <http://localhost:7007/edge-manager/fleets>. If the UI has no AAP
+Then open <http://localhost:7007/edge-management/fleets>. If the UI has no AAP
 provider session, connect it under Settings → Auth providers first. After
-signing out and back in, the page loaded its empty state; this user's selected
-organization currently has no fleets. The initial organization error cleared
-after renewing the AAP provider session. An empty fleets state is expected
-until a test fleet exists. In DevTools, confirm Edge Manager requests carry an
-`Authorization: Bearer …` header; do not paste the token value.
-
-This first workaround covers Edge Manager read requests. Fleet updates still
-use the host `identityApi` through the Portal operations client, so they are
-not part of this first check. If fleet reads work, the next step is to route
-updates through the existing authenticated Edge Manager PATCH endpoint using
-the same provider-issued Backstage token; the backend will continue to enforce
-identity, organization, and permission checks.
+signing out and back in, check the selected organization's fleets. An empty
+fleet list is expected when that organization has no fleets. In DevTools,
+confirm Flightctl plugin requests carry an `Authorization: Bearer …` header;
+do not paste the token value.
 
 ## Progress
 
@@ -387,7 +337,9 @@ identity, organization, and permission checks.
   rollback copy saved under `/tmp`.
 - [x] Run the ordered-extension sign-in trial; Backstage identity now appears
   and the original Portal API 401s stopped.
-- [x] Configure the sibling Edge Manager API and UI URLs in local `.env`.
-- [x] Export and start Edge Manager with `make nfs-dev`.
-- [x] Load fleet rows from `ansible-backstage-plugins/demoData.yaml` in Edge
-  Manager.
+- [x] Configure the renamed Flightctl plugin API and UI URLs in local `.env`.
+- [x] Previously export and start the Edge Manager checkout with `make nfs-dev`.
+- [x] Previously load fleet rows from `ansible-backstage-plugins/demoData.yaml`
+  in Edge Manager.
+- [x] Retest the renamed Flightctl AAP Portal plugin with `make nfs-dev`; the
+  `/edge-management/fleets` route loads.

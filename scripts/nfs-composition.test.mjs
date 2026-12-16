@@ -13,6 +13,7 @@ import {
   additionalPluginNames,
   deploymentPlugins,
   usesAapMock,
+  pluginSourceDir,
 } from "./nfs-composition.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -196,6 +197,56 @@ test("additional workspace plugins extend presets without changing the host inve
       expected
     );
   }
+});
+
+test("Flightctl Portal plugin checkout selects and isolates its frontend and backend", (t) => {
+  const temporary = fs.mkdtempSync(
+    path.join(os.tmpdir(), "flightctl-portal-plugin-test-")
+  );
+  t.after(() => fs.rmSync(temporary, { recursive: true, force: true }));
+  const workspace = "flightctl-aap-portal-plugin";
+  const packages = [
+    ["flightctl-aap-portal-plugin", "frontend-plugin"],
+    ["flightctl-aap-portal-plugin-backend", "backend-plugin"],
+  ];
+  for (const [name, role] of packages) {
+    const directory = path.join(temporary, "plugins", name);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(
+      path.join(directory, "package.json"),
+      JSON.stringify({
+        backstage: { role },
+        exports: role === "frontend-plugin" ? { "./alpha": "./src/alpha.tsx" } : {},
+        scripts: { "export-dynamic": "yarn run -T rhdh-cli plugin export" },
+      })
+    );
+  }
+  const env = {
+    PLUGIN_REPO: repo,
+    PORTAL_PROFILE: "core",
+    FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO: temporary,
+  };
+  assert.deepEqual(
+    deploymentPlugins(env).slice(selectPlugins("core").length),
+    packages.map(([name]) => [workspace, name])
+  );
+  assert.equal(
+    pluginSourceDir(workspace, packages[0][0], env),
+    path.join(temporary, "plugins", packages[0][0])
+  );
+  assert.notEqual(
+    profilePaths("core", false, env).installed,
+    profilePaths("core", false, { PLUGIN_REPO: repo, PORTAL_PROFILE: "core" })
+      .installed
+  );
+  assert.throws(
+    () =>
+      deploymentPlugins({
+        ...env,
+        FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO: path.join(temporary, "missing"),
+      }),
+    /Missing Flightctl Portal plugin package/
+  );
 });
 
 const scenarios = ["full", "scaffolder", "core"].flatMap((profile) =>
