@@ -9,6 +9,7 @@ import {
   profilePaths,
   platformEntries,
   pluginSourceDir,
+  flightctlOciEntries,
 } from "./nfs-composition.mjs";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repo = process.env.PLUGIN_REPO;
@@ -16,6 +17,7 @@ if (!repo) throw new Error("PLUGIN_REPO required");
 const yaml = createRequire(path.join(repo, "package.json"))("js-yaml");
 const profile = resolveProfile();
 const selected = deploymentPlugins();
+const flightctlOci = flightctlOciEntries();
 const paths = profilePaths(profile);
 const dev = yaml.load(fs.readFileSync(path.join(root, paths.dev), "utf8"));
 const tar = yaml.load(fs.readFileSync(path.join(root, paths.packed), "utf8"));
@@ -32,6 +34,7 @@ assert.deepEqual(
   dev.plugins.map((plugin) => plugin.package),
   [
     ...selected.map(([, name]) => `./local-plugins/portal-nfs/${name}`),
+    ...flightctlOci.map((entry) => entry.package),
     ...platformEntries.map((entry) => entry.package),
   ],
   "Installed native plugins must match the selected profile exactly"
@@ -66,7 +69,7 @@ for (const [index, [workspace, name]] of selected.entries()) {
   );
 }
 assert.deepEqual(
-  tar.plugins.slice(selected.length),
+  tar.plugins.slice(selected.length + flightctlOci.length),
   platformEntries,
   "Platform plugin selection differs"
 );

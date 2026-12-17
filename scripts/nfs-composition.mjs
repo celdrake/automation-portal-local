@@ -133,6 +133,42 @@ export function pluginSourceDir(workspace, name, env = process.env) {
   return path.join(env.PLUGIN_REPO, "workspaces", workspace, "plugins", name);
 }
 
+export function flightctlOciImage(env = process.env) {
+  const configured = env.FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI?.trim();
+  if (!configured) return undefined;
+  if (env.FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO) {
+    throw new Error(
+      "Set either FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO or FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI, not both"
+    );
+  }
+  if (/\s/.test(configured)) {
+    throw new Error("FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI must not contain whitespace");
+  }
+  const ref = configured.replace(/^oci:\/\//, "");
+  if (!/^[^\s/!]+(\/[^\s/!]+)+[:@]/.test(ref)) {
+    throw new Error("FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI must be an OCI image reference with a tag or digest");
+  }
+  if (ref.includes("!")) {
+    throw new Error("FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI must be the shared image, without a '!' package selector");
+  }
+  return configured.startsWith("oci://") ? configured : `oci://${configured}`;
+}
+
+export function flightctlOciEntries(env = process.env) {
+  const image = flightctlOciImage(env);
+  if (!image) return [];
+  return [
+    {
+      package: `${image}!internal-backstage-plugin-flightctl-aap-portal-plugin`,
+      disabled: false,
+    },
+    {
+      package: `${image}!internal-backstage-plugin-flightctl-aap-portal-plugin-backend`,
+      disabled: false,
+    },
+  ];
+}
+
 export function deploymentPlugins(env = process.env) {
   const selected = selectPlugins(
     resolveProfile(env),
@@ -140,6 +176,7 @@ export function deploymentPlugins(env = process.env) {
     env.PLUGIN_REPO
   );
   if (env.FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO) {
+    flightctlOciImage(env);
     for (const [name, expectedRole] of [
       ["flightctl-aap-portal-plugin", "frontend-plugin"],
       ["flightctl-aap-portal-plugin-backend", "backend-plugin"],
@@ -182,7 +219,7 @@ export const platformEntries = [
 export function profilePaths(profile, packed = false, env = process.env) {
   const extras = [
     ...additionalPluginNames(env),
-    ...(env.FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO
+    ...(env.FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO || flightctlOciImage(env)
       ? ["flightctl-aap-portal-plugin", "flightctl-aap-portal-plugin-backend"]
       : []),
   ].sort();

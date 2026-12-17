@@ -9,6 +9,7 @@ import {
   platformEntries,
   usesAapMock,
   pluginSourceDir,
+  flightctlOciEntries,
 } from "./nfs-composition.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -29,7 +30,7 @@ const withApme = plugins.some(
 );
 const withFlightctlPlugin = plugins.some(
   ([workspace]) => workspace === "flightctl-aap-portal-plugin"
-);
+) || flightctlOciEntries().length > 0;
 const apmeNetwork = withApme ? process.env.APME_NETWORK : undefined;
 let flightctlApiHost;
 const dump = (value) => yaml.dump(value, { lineWidth: -1, noRefs: true });
@@ -240,16 +241,18 @@ save(paths.compose, {
     ...(apmeNetwork ? { apme: { external: true, name: apmeNetwork } } : {}),
   },
 });
-const entries = plugins.map(([, name]) => ({
+const localEntries = plugins.map(([, name]) => ({
   package: `./local-plugins/portal-nfs/${name}`,
   disabled: false,
 }));
-entries[0].sharedPackages = [
+localEntries[0].sharedPackages = [
   "@ansible/portal-extension-api",
   "@ansible/portal-extension-host",
 ];
+const entries = [...localEntries, ...flightctlOciEntries()];
 const flightctlFrontend = entries.find((entry) =>
-  entry.package.endsWith("/flightctl-aap-portal-plugin")
+  entry.package.includes("flightctl-aap-portal-plugin") &&
+  !entry.package.includes("flightctl-aap-portal-plugin-backend")
 );
 if (flightctlFrontend) {
   flightctlFrontend.sharedPackages = [
@@ -265,6 +268,7 @@ const dev = {
 };
 save(paths.dev, dev);
 const packed = entries.map((entry) => {
+  if (entry.package.startsWith("oci://")) return entry;
   const name = entry.package.split("/").at(-1);
   const [workspace] = plugins.find(([, plugin]) => plugin === name);
   const pkg = JSON.parse(

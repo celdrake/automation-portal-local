@@ -275,6 +275,22 @@ FLIGHTCTL_AAP_PORTAL_PLUGIN_SKIP_TLS_VERIFY=1
 ```
 
 The checkout variable makes `make nfs-dev` export and mount both packages.
+
+### Test the published CI artifacts
+
+The quoted `0.1.0-alpha.0` tag is not currently published. To test the CI
+build instead of a local checkout, unset `FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO` and set:
+
+```dotenv
+FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI=oci://quay.io/flightctl/flightctl-aap-portal-plugin:0.1.0-alpha.0-f8f9c4b4
+```
+
+The native NFS workflow installs both image layers as `internal-backstage-plugin-flightctl-aap-portal-plugin` and its backend, without exporting source or bind-mounting `dist-dynamic`. Set either the checkout variable or the OCI image, not both. Prepare and start with the usual commands:
+
+```bash
+NFS_PREPARE_ONLY=1 make nfs-dev
+SKIP_EXPORT=1 make nfs-dev
+```
 The native overlay shares the host AAP auth API with the frontend and configures
 the backend Flightctl endpoint. The TLS bypass is for this local certificate;
 remove it when the endpoint has a trusted certificate.

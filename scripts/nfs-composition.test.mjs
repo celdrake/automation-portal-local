@@ -14,6 +14,7 @@ import {
   deploymentPlugins,
   usesAapMock,
   pluginSourceDir,
+  flightctlOciEntries,
 } from "./nfs-composition.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -246,6 +247,61 @@ test("Flightctl Portal plugin checkout selects and isolates its frontend and bac
         FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO: path.join(temporary, "missing"),
       }),
     /Missing Flightctl Portal plugin package/
+  );
+});
+
+test("Flightctl OCI image selects both published layers without a source checkout", () => {
+  const image =
+    "oci://quay.io/flightctl/flightctl-aap-portal-plugin:0.1.0-alpha.0-f8f9c4b4";
+  const env = {
+    PLUGIN_REPO: repo,
+    PORTAL_PROFILE: "core",
+    FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI: image,
+  };
+  assert.deepEqual(
+    deploymentPlugins(env),
+    selectPlugins("core"),
+    "OCI artifacts must not require a source export"
+  );
+  assert.deepEqual(
+    flightctlOciEntries(env),
+    [
+      {
+        package: `${image}!internal-backstage-plugin-flightctl-aap-portal-plugin`,
+        disabled: false,
+      },
+      {
+        package: `${image}!internal-backstage-plugin-flightctl-aap-portal-plugin-backend`,
+        disabled: false,
+      },
+    ]
+  );
+  assert.equal(
+    profilePaths("core", false, env).installed,
+    profilePaths("core", false, {
+      ...env,
+      FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI: `quay.io/flightctl/flightctl-aap-portal-plugin:0.1.0-alpha.0-f8f9c4b4`,
+    }).installed,
+    "OCI selection paths must be stable whether the ref includes the oci:// prefix"
+  );
+  assert.notEqual(
+    profilePaths("core", false, env).installed,
+    profilePaths("core", false, { PLUGIN_REPO: repo, PORTAL_PROFILE: "core" }).installed
+  );
+  assert.throws(
+    () =>
+      deploymentPlugins({
+        ...env,
+        FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO: repo,
+      }),
+    /either FLIGHTCTL_AAP_PORTAL_PLUGIN_REPO or FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI/
+  );
+  assert.throws(
+    () =>
+      flightctlOciEntries({
+        FLIGHTCTL_AAP_PORTAL_PLUGIN_OCI: `${image}!internal-backstage-plugin-flightctl-aap-portal-plugin`,
+      }),
+    /shared image/
   );
 });
 
